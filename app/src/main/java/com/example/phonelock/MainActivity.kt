@@ -14,6 +14,19 @@ import android.widget.TextView
 import android.widget.Toast
 
 class MainActivity : Activity() {
+    private lateinit var status: TextView
+    private lateinit var permission: Button
+
+    private fun permissionOn() = Settings.Secure.getString(contentResolver,
+        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)?.contains("$packageName/") == true
+
+    override fun onResume() {
+        super.onResume()
+        permission.text = if (permissionOn()) "Permission on" else "1. Turn on the blocking permission"
+        status.text = "Service running: ${if (BlockService.instance != null) "YES" else "NO"}\n" +
+            "Last app seen: ${BlockService.lastApp}\nLast error: ${BlockService.lastError}"
+    }
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 120, 48, 48) }
@@ -22,23 +35,24 @@ class MainActivity : Activity() {
             box.addView(Button(this).apply { text = s; setOnClickListener { action() } })
 
         val picks = mutableMapOf<String, CheckBox>()
-        button("1. Turn on the blocking permission") {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        status = TextView(this)
+        box.addView(status)
+        permission = Button(this).apply {
+            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         }
+        box.addView(permission)
         label("Lock time in minutes (1 to 720):")
         val minutes = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText("2") }
         box.addView(minutes)
         button("2. Start lock") {
             val m = minutes.text.toString().toLongOrNull()
-            val on = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-                ?.contains("$packageName/") == true
             if (m == null || m !in 1L..720L) { toast("Enter 1 to 720 minutes"); return@button }
-            if (!on) { toast("Turn on the permission first"); return@button }
+            val service = BlockService.instance
+            if (!permissionOn() || service == null) { toast("Service not running. Turn the permission off and on"); return@button }
             if (Lock.remaining(this) > 0) { toast("Already locked"); return@button }
             Lock.saveChosen(this, picks.filterValues { it.isChecked }.keys)
             Lock.start(this, m * 60 * 1000L)
-            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            service.lockNow()
         }
         label("Extra apps to allow (Phone and Camera are always open):")
 
