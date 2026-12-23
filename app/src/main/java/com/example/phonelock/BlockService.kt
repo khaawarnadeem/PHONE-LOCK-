@@ -18,6 +18,18 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 class BlockService : AccessibilityService() {
+    companion object {
+        var instance: BlockService? = null
+        var lastApp = "none"
+        var lastError = "none"
+    }
+
+    fun lockNow() {
+        blocked = true
+        handler.removeCallbacks(tick)
+        tick.run()
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private var cover: View? = null
     private var time: TextView? = null
@@ -33,6 +45,7 @@ class BlockService : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
+        instance = this
         blocked = Lock.remaining(this) > 0
         tick.run()
     }
@@ -40,6 +53,7 @@ class BlockService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         try {
             val app = event.packageName?.toString() ?: return
+            lastApp = app
             if (Lock.remaining(this) == 0L) { blocked = false; hide(); return }
             // These pop up over other apps, so they don't change the state
             val keyboards = getSystemService(InputMethodManager::class.java)
@@ -50,7 +64,7 @@ class BlockService : AccessibilityService() {
             handler.removeCallbacks(tick)
             tick.run()
         } catch (e: Exception) {
-            failOpen()
+            failOpen(e)
         }
     }
 
@@ -62,7 +76,7 @@ class BlockService : AccessibilityService() {
             if (cover == null) show()
             time?.text = "Locked: %d:%02d:%02d left".format(left / 3600, left / 60 % 60, left % 60)
         } catch (e: Exception) {
-            failOpen()
+            failOpen(e)
         }
     }
 
@@ -106,7 +120,8 @@ class BlockService : AccessibilityService() {
         cover = null
     }
 
-    private fun failOpen() {
+    private fun failOpen(e: Exception) {
+        lastError = e.toString()
         Lock.clear(this)
         hide()
     }
@@ -114,6 +129,7 @@ class BlockService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        instance = null
         handler.removeCallbacks(tick)
         hide()
         super.onDestroy()
